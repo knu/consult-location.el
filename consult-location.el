@@ -126,17 +126,39 @@ Return (FILE LINE COLUMN FILE-END LINE-END COLUMN-END LOCATION-END), or nil."
    for line in (split-string text "\n" t "[[:space:]]+")
    for i from 0
    for position = (consult-location--parse line dir)
-   for marker = (when position
-                  (consult--marker-from-line-column
-                   (find-file-noselect (nth 0 position))
-                   (nth 1 position)
-                   (1- (or (nth 2 position) 1))))
-   when marker
-   collect (consult--location-candidate
-            (consult-location--fontify line position)
-            marker
-            (nth 1 position)
-            i)))
+   when position
+   collect (let ((candidate (concat (consult-location--fontify line position)
+                                    (consult--tofu-encode i))))
+             (add-text-properties
+              0 1
+              `(consult-location--position ,(list (nth 0 position)
+                                                  (nth 1 position)
+                                                  (nth 2 position)))
+              candidate)
+             candidate)))
+
+(defun consult-location--position (candidate &optional find-file)
+  "Return location marker for CANDIDATE.
+FIND-FILE is the file open function, defaulting to `consult--file-action'."
+  (when-let* ((candidate)
+              (position (get-text-property 0 'consult-location--position candidate)))
+    (consult--marker-from-line-column
+     (funcall (or find-file #'consult--file-action) (nth 0 position))
+     (nth 1 position)
+     (1- (or (nth 2 position) 1)))))
+
+(defun consult-location--state ()
+  "Return Consult preview state for file locations."
+  (let ((open (consult--temporary-files))
+        (jump (consult--jump-state)))
+    (lambda (action candidate)
+      (unless candidate
+        (funcall open))
+      (funcall jump
+               action
+               (consult-location--position
+                candidate
+                (and (not (eq action 'return)) open))))))
 
 ;;;###autoload
 (defun consult-location (beg end dir)
@@ -163,8 +185,8 @@ With prefix argument, prompt for DIR as the base directory."
      :category 'consult-location
      :sort nil
      :require-match t
-     :lookup #'consult--lookup-location
-     :state (consult--location-state candidates))))
+     :lookup #'consult--lookup-member
+     :state (consult-location--state))))
 
 (provide 'consult-location)
 
